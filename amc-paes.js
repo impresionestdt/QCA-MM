@@ -109,6 +109,101 @@
     estado(guardado ? '✓ Resultado guardado en tu registro' : 'No se pudo guardar el resultado');
   });
 
+
+  /* ---------- Revisión pregunta por pregunta (para los quizzes que no la traen) ---------- */
+  function limpio(t) {
+    var d = document.createElement('div'); d.innerHTML = String(t == null ? '' : t);
+    return (d.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+  function norm(t) { return limpio(t).toLowerCase(); }
+  var BANCO_Q = null;
+  try { if (typeof BANK !== 'undefined') { BANCO_Q = BANK; } } catch (e) {}
+  try { if (!BANCO_Q && typeof BANCO !== 'undefined') { BANCO_Q = BANCO; } } catch (e) {}
+  function esquema(it) {
+    if ('pregunta' in it) { return { q: it.pregunta, o: it.opciones, c: it.correcta, x: it.explicacion }; }
+    if ('text' in it && 'options' in it) { return { q: it.text, o: it.options, c: it.correct, x: it.explain }; }
+    if ('enun' in it) { return { q: it.enun, o: it.o, c: 0, x: it.exp }; }
+    if ('exp' in it) { return { q: it.e, o: it.o, c: 0, x: it.exp }; }
+    if ('q' in it && 'o' in it) { return { q: it.q, o: it.o, c: typeof it.c === 'number' ? it.c : 0, x: it.e }; }
+    return null;
+  }
+  var ITEMS = [];
+  if (BANCO_Q && BANCO_Q.length) {
+    for (var bi = 0; bi < BANCO_Q.length; bi++) {
+      var es = BANCO_Q[bi] && esquema(BANCO_Q[bi]);
+      if (!es || !es.o) { continue; }
+      var on = [];
+      for (var oi = 0; oi < es.o.length; oi++) { on.push(norm(es.o[oi])); }
+      ITEMS.push({ q: limpio(es.q), qn: norm(es.q), o: es.o, on: on, c: es.c, x: limpio(es.x) });
+    }
+  }
+  var TRAE_REVISION = /Revisi|className="rev"|Respuesta correcta:/.test(document.documentElement.innerHTML);
+  var hechas = [], porItem = {}, cerrado = false;
+  var BLOQ = /\b(disabled|locked|correct|incorrect|ok|bad|wrong|right|answered|show-correct|is-correct|is-wrong)\b/;
+
+  function itemActual() {
+    var vis = norm(document.body.innerText || ''), mejor = -1, largo = 0;
+    for (var i = 0; i < ITEMS.length; i++) {
+      var qn = ITEMS[i].qn;
+      if (qn.length > largo && qn.length > 8 && vis.indexOf(qn.slice(0, 160)) >= 0) { mejor = i; largo = qn.length; }
+    }
+    return mejor;
+  }
+  if (ITEMS.length && !TRAE_REVISION) {
+    document.addEventListener('click', function (ev) {
+      var el = ev.target, opcion = -1, nodo = null;
+      for (var up = 0; el && up < 5 && opcion < 0; up++, el = el.parentElement) {
+        if (el === document.body) { break; }
+        var t = norm(el.innerText || el.textContent || '').replace(/^[a-e]\s*[\).:\-]?\s+/, '');
+        if (!t) { continue; }
+        var k = itemActual(); if (k < 0) { return; }
+        var on = ITEMS[k].on;
+        for (var j = 0; j < on.length; j++) { if (on[j] && t === on[j]) { opcion = j; nodo = el; break; } }
+        if (opcion >= 0) { var itemK = k; }
+      }
+      if (opcion < 0) { return; }
+      for (var a = nodo, n = 0; a && n < 3; a = a.parentElement, n++) {
+        if (a.disabled || a.getAttribute('aria-disabled') === 'true' || BLOQ.test(typeof a.className === 'string' ? a.className : '')) { return; }
+      }
+      if (cerrado) { hechas = []; porItem = {}; cerrado = false; }
+      if (itemK in porItem) { return; }
+      hechas.push(itemK);
+      porItem[itemK] = opcion;
+    }, true);
+  }
+  var css2 = document.createElement('style');
+  css2.textContent =
+    '.amc-rev{max-width:860px;margin:22px auto 10px;font-family:Inter,Arial,sans-serif;text-align:left;color:#2a2340}' +
+    '.amc-rev h3{font-size:1.15rem;color:#4B2E6F;margin:0 0 4px}' +
+    '.amc-rev .sub{font-size:.85rem;color:#6b6385;margin:0 0 12px}' +
+    '.amc-rev .it{background:#fff;border:1px solid #e6e0f0;border-left:5px solid #2e8b57;border-radius:12px;padding:12px 14px;margin:0 0 10px}' +
+    '.amc-rev .it.mal{border-left-color:#c0392b}' +
+    '.amc-rev .q{font-weight:600;margin:0 0 6px;line-height:1.4}' +
+    '.amc-rev .a{font-size:.92rem;margin:2px 0}' +
+    '.amc-rev .a.w{color:#c0392b}.amc-rev .a.c{color:#1f7a45;font-weight:600}' +
+    '.amc-rev .e{margin-top:8px;padding:9px 12px;border-radius:10px;background:#f6f1fb;font-size:.93rem;line-height:1.5}' +
+    '.amc-rev .e b{color:#6A1B9A}';
+  document.head.appendChild(css2);
+
+  function revisar(r) {
+    if (TRAE_REVISION || !hechas.length) { return; }
+    cerrado = true;
+    var viejo = document.querySelector('.amc-rev'); if (viejo) { viejo.parentNode.removeChild(viejo); }
+    var L = 'ABCDE', h = '<h3>Revisión pregunta por pregunta</h3><p class="sub">Mira en qué acertaste y lee la explicación de cada pregunta.</p>';
+    var lista = hechas.slice(-r.t);
+    for (var i = 0; i < lista.length; i++) {
+      var it = ITEMS[lista[i]], el = porItem[lista[i]], ok = el === it.c;
+      h += '<div class="it' + (ok ? '' : ' mal') + '"><div class="q">' + (i + 1) + '. ' + esc(it.q) + '</div>' +
+        (ok ? '<div class="a c">✓ Tu respuesta es correcta: ' + esc(limpio(it.o[it.c])) + '</div>' :
+          '<div class="a w">✗ Tu respuesta: ' + esc(limpio(it.o[el])) + '</div><div class="a c">Respuesta correcta: ' + esc(limpio(it.o[it.c])) + '</div>') +
+        (it.x ? '<div class="e"><b>¿Por qué?</b> ' + esc(it.x) + '</div>' : '') + '</div>';
+    }
+    var sec = document.createElement('div'); sec.className = 'amc-rev'; sec.innerHTML = h;
+    var host = r.el, prev = r.el;
+    while (host.parentElement && host.parentElement !== document.body && host.parentElement.id !== 'app' && host.offsetHeight < 260) { prev = host; host = host.parentElement; }
+    host.appendChild(sec);
+  }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   setInterval(function () {
     var r = leer();
     if (!r) {
@@ -121,6 +216,7 @@
       ultimo = clave;
       intento++;
       enviar(r, p);
+      revisar(r);
     }
   }, 700);
 })();
